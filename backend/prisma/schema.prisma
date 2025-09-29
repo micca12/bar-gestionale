@@ -1,0 +1,200 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Utente {
+  id                     Int         @id @default(autoincrement())
+  email                  String      @unique
+  passwordHash           String
+  nome                   String
+  cognome                String
+  ruolo                  RuoloUtente
+  ristoranteId           Int?        @unique  // ← FIX: Aggiunto @unique
+  dataCreazione          DateTime    @default(now())
+  ultimoAccesso          DateTime?
+  
+  ristorante             Ristorante? @relation("AdminRistorante", fields: [ristoranteId], references: [id])
+  ristoriantiCreati      Ristorante[] @relation("SuperAdminCreatore")
+  
+  @@map("utenti")
+}
+
+model Ristorante {
+  id                     Int      @id @default(autoincrement())
+  nome                   String
+  indirizzo              String
+  citta                  String
+  telefono               String?
+  email                  String?
+  logoURL                String?
+  temaColore             String   @default("#3B82F6")
+  orarioApertura         String?
+  orarioChiusura         String?
+  creatoDaSuperAdminId   Int
+  dataCreazione          DateTime @default(now())
+  attivo                 Boolean  @default(true)
+  
+  creatoDaSuperAdmin     Utente   @relation("SuperAdminCreatore", fields: [creatoDaSuperAdminId], references: [id])
+  admin                  Utente?  @relation("AdminRistorante")
+  menu                   Menu[]
+  tavoli                 Tavolo[]
+  
+  @@map("ristoranti")
+}
+
+model Menu {
+  id            Int      @id @default(autoincrement())
+  nome          String
+  descrizione   String?
+  attivo        Boolean  @default(true)
+  dataInizio    DateTime?
+  dataFine      DateTime?
+  ristoranteId  Int
+  
+  ristorante    Ristorante      @relation(fields: [ristoranteId], references: [id])
+  categorie     CategoriaMenu[]
+  ordini        Ordine[]
+  
+  @@map("menu")
+}
+
+model CategoriaMenu {
+  id           Int            @id @default(autoincrement())
+  nome         String
+  descrizione  String?
+  ordinamento  Int            @default(0)
+  tipo         TipoCategoria
+  attiva       Boolean        @default(true)
+  menuId       Int
+  
+  menu         Menu      @relation(fields: [menuId], references: [id])
+  prodotti     Prodotto[]
+  
+  @@map("categorie_menu")
+}
+
+model Prodotto {
+  id                      Int       @id @default(autoincrement())
+  nome                    String
+  descrizione             String?
+  immagineURL             String?
+  disponibile             Boolean   @default(true)
+  tempoPreparazioneMinuti Int       @default(15)
+  categoriaMenuId         Int
+  
+  categoriaMenu           CategoriaMenu     @relation(fields: [categoriaMenuId], references: [id])
+  varianti                VarianteProdotto[]
+  righeOrdine             RigaOrdine[]
+  
+  @@map("prodotti")
+}
+
+model VarianteProdotto {
+  id          Int     @id @default(autoincrement())
+  nome        String
+  prezzo      Decimal @db.Decimal(10, 2)
+  predefinita Boolean @default(false)
+  prodottoId  Int
+  
+  prodotto    Prodotto     @relation(fields: [prodottoId], references: [id])
+  righeOrdine RigaOrdine[]
+  
+  @@map("varianti_prodotto")
+}
+
+model Tavolo {
+  id           Int      @id @default(autoincrement())
+  codice       String
+  numeroPosti  Int      @default(4)
+  qrCodeURL    String?
+  ristoranteId Int
+  
+  ristorante   Ristorante       @relation(fields: [ristoranteId], references: [id])
+  sessioni     SessioneTavolo[]
+  
+  @@unique([codice, ristoranteId])
+  @@map("tavoli")
+}
+
+model SessioneTavolo {
+  id                    Int       @id @default(autoincrement())
+  tavoloId              Int
+  dataInizio            DateTime  @default(now())
+  dataFine              DateTime?
+  attiva                Boolean   @default(true)
+  richiestoPagamento    Boolean   @default(false)
+  dataRichiestaPagamento DateTime?
+  
+  tavolo                Tavolo    @relation(fields: [tavoloId], references: [id])
+  ordini                Ordine[]
+  notifichePagamento    NotificaRichiestaPagamento[]
+  
+  @@map("sessioni_tavolo")
+}
+
+model Ordine {
+  id                Int         @id @default(autoincrement())
+  sessioneTavoloId  Int
+  menuId            Int
+  dataCreazione     DateTime    @default(now())
+  dataCompletamento DateTime?
+  stato             StatoOrdine @default(Ricevuto)
+  totale            Decimal     @db.Decimal(10, 2)
+  note              String?
+  
+  sessioneTavolo    SessioneTavolo @relation(fields: [sessioneTavoloId], references: [id])
+  menu              Menu           @relation(fields: [menuId], references: [id])
+  righeOrdine       RigaOrdine[]
+  
+  @@map("ordini")
+}
+
+model RigaOrdine {
+  id                  Int      @id @default(autoincrement())
+  ordineId            Int
+  prodottoId          Int
+  varianteProdottoId  Int
+  quantita            Int
+  prezzoUnitario      Decimal  @db.Decimal(10, 2)
+  note                String?
+  
+  ordine              Ordine           @relation(fields: [ordineId], references: [id])
+  prodotto            Prodotto         @relation(fields: [prodottoId], references: [id])
+  variante            VarianteProdotto @relation(fields: [varianteProdottoId], references: [id])
+  
+  @@map("righe_ordine")
+}
+
+model NotificaRichiestaPagamento {
+  id               Int      @id @default(autoincrement())
+  sessioneTavoloId Int
+  dataRichiesta    DateTime @default(now())
+  gestita          Boolean  @default(false)
+  dataGestione     DateTime?
+  
+  sessioneTavolo   SessioneTavolo @relation(fields: [sessioneTavoloId], references: [id])
+  
+  @@map("notifiche_richiesta_pagamento")
+}
+
+enum RuoloUtente {
+  SuperAdmin
+  AdminRistorante
+}
+
+enum TipoCategoria {
+  Cibo
+  Bevanda
+}
+
+enum StatoOrdine {
+  Ricevuto
+  InPreparazione
+  Pronto
+  Consegnato
+}
